@@ -406,13 +406,14 @@ def _fetch_html(session: requests.Session, url: str, args) -> Optional[str]:
                 continue
 
     if zenrows_key:
-        try:
-            fetch_url = f"https://api.zenrows.com/v1/?apikey={zenrows_key}&url={urllib.parse.quote(url)}&premium_proxy=true&proxy_country=in"
-            resp = session.get(fetch_url, timeout=30)
-            if resp.status_code == 200:
-                return resp.text
-        except Exception:
-            pass
+        for extra in ["", "&js_render=true"]:
+            try:
+                fetch_url = f"https://api.zenrows.com/v1/?apikey={zenrows_key}&url={urllib.parse.quote(url)}&premium_proxy=true&proxy_country=in{extra}"
+                resp = session.get(fetch_url, timeout=40)
+                if resp.status_code == 200 and len(resp.text) > 10000:
+                    return resp.text
+            except Exception:
+                pass
 
     log(f"All fetch attempts failed for {url[:55]}...", C.R)
     return None
