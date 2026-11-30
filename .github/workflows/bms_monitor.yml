@@ -60,10 +60,10 @@ jobs:
           if [ "${{ inputs.test_alert }}" = "true" ]; then
             python3 bms_theatre_monitor.py --test-alert --ntfy-topic "${NTFY_TOPIC:-}"
           else
-            # Active 40-minute monitoring loop checking every 1 minute (60s)
+            # Active 40-minute monitoring loop checking every 3 minutes (180s)
             python3 bms_theatre_monitor.py \
               --duration 2400 \
-              --interval 60 \
+              --interval 180 \
               --state-file bms_theatres_state.json \
               --ntfy-topic  "${NTFY_TOPIC:-}" \
               --ntfy-server "${NTFY_SERVER:-https://ntfy.sh}"
