@@ -373,6 +373,7 @@ def _fetch_html(session: requests.Session, url: str, args) -> Optional[str]:
     scraperapi_key = getattr(args, "scraperapi_key", None)
     backup_key = getattr(args, "scraperapi_backup_key", None)
     zenrows_key = getattr(args, "zenrows_key", None)
+    zenrows_backup_key = getattr(args, "zenrows_backup_key", None)
     proxy_url = getattr(args, "proxy_url", None)
 
     # ── 1. Direct fetch with native curl_cffi fingerprint (fastest & 100% free) ──
@@ -405,15 +406,22 @@ def _fetch_html(session: requests.Session, url: str, args) -> Optional[str]:
             except Exception:
                 continue
 
+    zen_keys = []
     if zenrows_key:
-        for extra in ["", "&js_render=true"]:
-            try:
-                fetch_url = f"https://api.zenrows.com/v1/?apikey={zenrows_key}&url={urllib.parse.quote(url)}&premium_proxy=true&proxy_country=in{extra}"
-                resp = session.get(fetch_url, timeout=40)
-                if resp.status_code == 200 and len(resp.text) > 10000:
-                    return resp.text
-            except Exception:
-                pass
+        zen_keys.extend([k.strip() for k in zenrows_key.split(",") if k.strip()])
+    if zenrows_backup_key:
+        zen_keys.extend([k.strip() for k in zenrows_backup_key.split(",") if k.strip()])
+
+    if zen_keys:
+        for zkey in zen_keys:
+            for extra in ["", "&js_render=true"]:
+                try:
+                    fetch_url = f"https://api.zenrows.com/v1/?apikey={zkey}&url={urllib.parse.quote(url)}&premium_proxy=true&proxy_country=in{extra}"
+                    resp = session.get(fetch_url, timeout=40)
+                    if resp.status_code == 200 and len(resp.text) > 10000:
+                        return resp.text
+                except Exception:
+                    pass
 
     log(f"All fetch attempts failed for {url[:55]}...", C.R)
     return None
@@ -834,6 +842,9 @@ def main():
     p.add_argument("--zenrows-key",
                    default=os.environ.get("ZENROWS_KEY"),
                    help="ZenRows API key (env: ZENROWS_KEY) to route cloud requests through Indian residential IPs")
+    p.add_argument("--zenrows-backup-key",
+                   default=os.environ.get("ZENROWS_BACKUP_KEY"),
+                   help="Backup ZenRows API key (env: ZENROWS_BACKUP_KEY) to auto-switch if primary runs out of tokens")
     p.add_argument("--proxy-url",
                    default=os.environ.get("PROXY_URL"),
                    help="Custom HTTP/SOCKS5 proxy URL (env: PROXY_URL)")

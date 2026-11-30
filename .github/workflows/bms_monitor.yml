@@ -50,6 +50,7 @@ jobs:
           SCRAPERAPI_KEY:         ${{ secrets.SCRAPERAPI_KEY }}
           SCRAPERAPI_BACKUP_KEY:  ${{ secrets.SCRAPERAPI_BACKUP_KEY }}
           ZENROWS_KEY:         ${{ secrets.ZENROWS_KEY }}
+          ZENROWS_BACKUP_KEY:  ${{ secrets.ZENROWS_BACKUP_KEY }}
           PROXY_URL:           ${{ secrets.PROXY_URL }}
           TELEGRAM_BOT_TOKEN:  ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID:    ${{ secrets.TELEGRAM_CHAT_ID }}
