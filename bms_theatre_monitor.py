@@ -60,14 +60,6 @@ DEFAULT_MOVIES = [
             "?frmtid=Mm5dpqTqJz"
         ),
     },
-    {
-        "id": "dune_part_three",
-        "title": "Dune: Part Three",
-        "bms_url": (
-            "https://in.bookmyshow.com/movies/chennai/dune-part-three/buytickets/ET00491771"
-        ),
-        "district_url": None,
-    },
 ]
 DEFAULT_STATE_FILE = "bms_theatres_state.json"
 DEFAULT_NTFY_SERVER = "https://ntfy.sh"
@@ -220,6 +212,32 @@ def _ntfy(topic: Optional[str], title: str, body: str, url: str,
             log(f"ntfy failed: HTTP {resp.status_code}", C.Y)
     except Exception as e:
         log(f"ntfy error: {e}", C.Y)
+
+
+_last_token_warning_time = 0.0
+
+def _check_and_notify_token_status(args, reason: str = ""):
+    """Notifies user's phone via ntfy when cloud API keys are running low or exhausted."""
+    global _last_token_warning_time
+    now = time.time()
+    if now - _last_token_warning_time < 1800:  # At most once every 30 minutes
+        return
+    _last_token_warning_time = now
+
+    title = "⚠️ Cloud Alert: Scraper Tokens Low / Out!"
+    body = (
+        f"🚨 {reason}\n\n"
+        f"Your cloud monitoring keys are running out of credits. "
+        f"Please add a new key or keep your Mac awake."
+    )
+    _ntfy(
+        topic=getattr(args, "ntfy_topic", DEFAULT_NTFY_TOPIC),
+        title=title,
+        body=body,
+        url=BMS_URL,
+        server=getattr(args, "ntfy_server", DEFAULT_NTFY_SERVER)
+    )
+    log(f"📱 [TOKEN WARNING SENT TO PHONE] {reason}", C.R)
 
 
 def _telegram(token: Optional[str], chat_id: Optional[str], text: str):
@@ -403,6 +421,11 @@ def _fetch_html(session: requests.Session, url: str, args) -> Optional[str]:
                 resp = session.get(fetch_url, timeout=30)
                 if resp.status_code == 200:
                     return resp.text
+                elif resp.status_code in (401, 402, 403, 429):
+                    log(f"[ScraperAPI] Key #{idx+1} out of credits / limited (HTTP {resp.status_code}).", C.Y)
+                    if idx == len(keys) - 1 and not (zenrows_key or zenrows_backup_key):
+                        _check_and_notify_token_status(args, "Final ScraperAPI key has run out of credits!")
+                    continue
             except Exception:
                 continue
 
@@ -413,17 +436,21 @@ def _fetch_html(session: requests.Session, url: str, args) -> Optional[str]:
         zen_keys.extend([k.strip() for k in zenrows_backup_key.split(",") if k.strip()])
 
     if zen_keys:
-        for zkey in zen_keys:
+        for idx, zkey in enumerate(zen_keys):
             for extra in ["", "&js_render=true"]:
                 try:
                     fetch_url = f"https://api.zenrows.com/v1/?apikey={zkey}&url={urllib.parse.quote(url)}&premium_proxy=true&proxy_country=in{extra}"
                     resp = session.get(fetch_url, timeout=40)
                     if resp.status_code == 200 and len(resp.text) > 10000:
                         return resp.text
+                    elif resp.status_code in (401, 402, 403, 429) and idx == len(zen_keys) - 1:
+                        _check_and_notify_token_status(args, "Final ZenRows key has run out of credits!")
                 except Exception:
                     pass
 
     log(f"All fetch attempts failed for {url[:55]}...", C.R)
+    if keys or zen_keys:
+        _check_and_notify_token_status(args, "All cloud proxy keys failed or ran out of credits!")
     return None
 
 
@@ -769,6 +796,26 @@ def run_monitor(args):
                         log(f"[{title} | District] Error #{errors[mid]['district']} — skipping", C.Y)
 
             save_state(args.state_file, state)
+
+            # Periodic balance check on the final ScraperAPI key (runs every ~15 checks)
+            loop_count = getattr(run_monitor, "_loop_count", 0) + 1
+            run_monitor._loop_count = loop_count
+            if loop_count % 15 == 0:
+                s_keys = []
+                if getattr(args, "scraperapi_key", None):
+                    s_keys.extend([k.strip() for k in args.scraperapi_key.split(",") if k.strip()])
+                if getattr(args, "scraperapi_backup_key", None):
+                    s_keys.extend([k.strip() for k in args.scraperapi_backup_key.split(",") if k.strip()])
+                if s_keys:
+                    last_k = s_keys[-1]
+                    try:
+                        acc_resp = session.get(f"https://api.scraperapi.com/account?api_key={last_k}", timeout=10)
+                        if acc_resp.status_code == 200:
+                            c_left = acc_resp.json().get("creditsLeft", 5000)
+                            if c_left <= 250:
+                                _check_and_notify_token_status(args, f"Final ScraperAPI key has only {c_left} credits left!")
+                    except Exception:
+                        pass
 
             if args.once:
                 log("Single check done (--once). Exiting.", C.G)
