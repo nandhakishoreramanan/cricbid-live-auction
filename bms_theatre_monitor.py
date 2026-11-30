@@ -60,14 +60,6 @@ DEFAULT_MOVIES = [
             "?frmtid=Mm5dpqTqJz"
         ),
     },
-    {
-        "id": "dune_part_three",
-        "title": "Dune: Part Three",
-        "bms_url": (
-            "https://in.bookmyshow.com/movies/chennai/dune-part-three/buytickets/ET00491771"
-        ),
-        "district_url": None,
-    },
 ]
 DEFAULT_STATE_FILE = "bms_theatres_state.json"
 DEFAULT_NTFY_SERVER = "https://ntfy.sh"
