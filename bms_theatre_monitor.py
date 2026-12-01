@@ -63,7 +63,6 @@ DEFAULT_MOVIES = [
         ),
         "district_urls": [
             "https://www.district.in/movies/avengers-doomsday-movie-tickets-in-chennai-MV176735?frmtid=Mm5dpqTqJz",
-            "https://www.district.in/movies/avengers-doomsday-movie-tickets-in-chennai-MV176735?frmtid=chjP5dFQh1",
         ],
     },
 ]
