@@ -25,12 +25,14 @@ iPhone Notifications (ntfy — FREE):
 """
 
 import os
+import re
 import sys
 import time
 import json
 import random
 import argparse
 import subprocess
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from typing import Dict, List, Set, Any, Optional, Tuple
 
@@ -493,6 +495,67 @@ def bms_extract(state: Dict) -> Tuple[Dict[str, Dict], List[str]]:
     return theatres, dates
 
 
+def _bms_discover_et_urls(state: Dict, primary_url: str) -> List[Tuple[str, str]]:
+    """Extract all other ET event codes from BMS state and build their URLs."""
+    m_primary = re.search(r"ET\d{8}", primary_url)
+    if not m_primary:
+        return []
+    primary_et = m_primary.group(0)
+    raw = json.dumps(state.get("showtimesFunctionalApi", {}))
+    all_ets = sorted(set(re.findall(r"ET\d{8}", raw)))
+    return [
+        (et, primary_url.replace(primary_et, et))
+        for et in all_ets
+        if et != primary_et
+    ]
+
+
+def _bms_merge_theatres(base: Dict[str, Dict], extra: Dict[str, Dict]) -> None:
+    """Merge extra theatres into base, deduplicating showtimes per theatre-date."""
+    for key, t in extra.items():
+        if key not in base:
+            base[key] = t
+        else:
+            existing = set(base[key]["shows"])
+            for show in t["shows"]:
+                if show not in existing:
+                    base[key]["shows"].append(show)
+                    existing.add(show)
+
+
+def _bms_fetch_all(primary_url: str, args) -> Tuple[Optional[Dict[str, Dict]], List[str], List[str]]:
+    """Fetch primary BMS URL, auto-discover all other ET format URLs, and fetch them in parallel."""
+    primary_session = requests.Session(impersonate="chrome120")
+    primary_state = _bms_fetch(primary_session, primary_url, args)
+    if not primary_state:
+        return None, [], []
+
+    theatres, dates = bms_extract(primary_state)
+    m_primary = re.search(r"ET\d{8}", primary_url)
+    discovered_ets = [m_primary.group(0)] if m_primary else []
+
+    other_urls = _bms_discover_et_urls(primary_state, primary_url)
+    if other_urls:
+        discovered_ets.extend(et for et, _ in other_urls)
+
+        def _worker(et_url: str) -> Optional[Dict]:
+            s = requests.Session(impersonate="chrome120")
+            return _bms_fetch(s, et_url, args)
+
+        with ThreadPoolExecutor(max_workers=min(8, len(other_urls))) as pool:
+            futures = {pool.submit(_worker, url): et for et, url in other_urls}
+            for fut in as_completed(futures):
+                st = fut.result()
+                if st:
+                    t_extra, d_extra = bms_extract(st)
+                    _bms_merge_theatres(theatres, t_extra)
+                    for d in d_extra:
+                        if d not in dates:
+                            dates.append(d)
+
+    return theatres, dates, sorted(set(discovered_ets))
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  DISTRICT SCRAPER
 # ══════════════════════════════════════════════════════════════════════════════
@@ -576,6 +639,67 @@ def district_extract(nd: Dict) -> Tuple[Dict[str, Dict], List[str]]:
         log(f"[District] extract error: {e}", C.R)
 
     return theatres, dates
+
+
+def _bms_discover_et_urls(state: Dict, primary_url: str) -> List[Tuple[str, str]]:
+    """Extract all other ET event codes from BMS state and build their URLs."""
+    m_primary = re.search(r"ET\d{8}", primary_url)
+    if not m_primary:
+        return []
+    primary_et = m_primary.group(0)
+    raw = json.dumps(state.get("showtimesFunctionalApi", {}))
+    all_ets = sorted(set(re.findall(r"ET\d{8}", raw)))
+    return [
+        (et, primary_url.replace(primary_et, et))
+        for et in all_ets
+        if et != primary_et
+    ]
+
+
+def _bms_merge_theatres(base: Dict[str, Dict], extra: Dict[str, Dict]) -> None:
+    """Merge extra theatres into base, deduplicating showtimes per theatre-date."""
+    for key, t in extra.items():
+        if key not in base:
+            base[key] = t
+        else:
+            existing = set(base[key]["shows"])
+            for show in t["shows"]:
+                if show not in existing:
+                    base[key]["shows"].append(show)
+                    existing.add(show)
+
+
+def _bms_fetch_all(primary_url: str, args) -> Tuple[Optional[Dict[str, Dict]], List[str], List[str]]:
+    """Fetch primary BMS URL, auto-discover all other ET format URLs, and fetch them in parallel."""
+    primary_session = requests.Session(impersonate="chrome120")
+    primary_state = _bms_fetch(primary_session, primary_url, args)
+    if not primary_state:
+        return None, [], []
+
+    theatres, dates = bms_extract(primary_state)
+    m_primary = re.search(r"ET\d{8}", primary_url)
+    discovered_ets = [m_primary.group(0)] if m_primary else []
+
+    other_urls = _bms_discover_et_urls(primary_state, primary_url)
+    if other_urls:
+        discovered_ets.extend(et for et, _ in other_urls)
+
+        def _worker(et_url: str) -> Optional[Dict]:
+            s = requests.Session(impersonate="chrome120")
+            return _bms_fetch(s, et_url, args)
+
+        with ThreadPoolExecutor(max_workers=min(8, len(other_urls))) as pool:
+            futures = {pool.submit(_worker, url): et for et, url in other_urls}
+            for fut in as_completed(futures):
+                st = fut.result()
+                if st:
+                    t_extra, d_extra = bms_extract(st)
+                    _bms_merge_theatres(theatres, t_extra)
+                    for d in d_extra:
+                        if d not in dates:
+                            dates.append(d)
+
+    return theatres, dates, sorted(set(discovered_ets))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -693,16 +817,35 @@ def run_monitor(args):
                 known_dist = set(m_state["district"]["theatres"].keys())
                 known_dates_dist = set(m_state["district"]["dates"])
 
+                # ── Fetch BookMyShow (all ET codes) + District in parallel ───
+                bms_result = None
+                dist_nd = None
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    fut_bms = (
+                        pool.submit(_bms_fetch_all, m["bms_url"], args)
+                        if m.get("bms_url") else None
+                    )
+                    fut_dist = (
+                        pool.submit(
+                            lambda u: _district_fetch(requests.Session(impersonate="chrome120"), u, args),
+                            m["district_url"],
+                        )
+                        if m.get("district_url") else None
+                    )
+                    if fut_bms:
+                        bms_result = fut_bms.result()
+                    if fut_dist:
+                        dist_nd = fut_dist.result()
+
                 # ── BookMyShow ────────────────────────────────────────────────
                 if m.get("bms_url"):
-                    bms_state = _bms_fetch(session, m["bms_url"], args)
-                    if bms_state:
+                    theatres, dates, et_codes = bms_result if bms_result else (None, [], [])
+                    if theatres is not None:
                         errors[mid]["bms"] = 0
-                        theatres, dates = bms_extract(bms_state)
                         new_codes = set(theatres) - known_bms
                         new_dates = set(dates) - known_dates_bms
 
-                        log(f"[{title} | BMS] {len(theatres)} theatre(s) | dates: {', '.join(dates) or 'N/A'}", C.B)
+                        log(f"[{title} | BMS] {len(theatres)} theatre(s) across {len(et_codes)} ET(s) | dates: {', '.join(dates) or 'N/A'}", C.B)
                         for code, t in theatres.items():
                             pfx = f"  {C.G}{C.BOLD}⭐ [NEW] " if code in new_codes else "  👉 "
                             shows_str = ", ".join(t["shows"]) or "shows pending"
@@ -720,7 +863,10 @@ def run_monitor(args):
 
                         known_bms.update(new_codes)
                         known_dates_bms.update(dates)
-                        m_state["bms"]["theatres"] = {c: theatres[c]["name"] for c in known_bms if c in theatres}
+                        m_state["bms"]["theatres"] = {
+                            c: (theatres[c]["name"] if c in theatres else m_state["bms"]["theatres"].get(c, c))
+                            for c in known_bms
+                        }
                         m_state["bms"]["dates"] = list(known_dates_bms)
                     else:
                         errors[mid]["bms"] += 1
@@ -728,7 +874,6 @@ def run_monitor(args):
 
                 # ── District ──────────────────────────────────────────────────
                 if m.get("district_url"):
-                    dist_nd = _district_fetch(session, m["district_url"], args)
                     if dist_nd:
                         errors[mid]["district"] = 0
                         theatres_d, dates_d = district_extract(dist_nd)
