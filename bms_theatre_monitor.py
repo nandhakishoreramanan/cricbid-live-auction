@@ -61,8 +61,13 @@ DEFAULT_MOVIES = [
             "https://www.district.in/movies/avengers-doomsday-movie-tickets-in-chennai-MV176735"
             "?frmtid=Mm5dpqTqJz"
         ),
+        "district_urls": [
+            "https://www.district.in/movies/avengers-doomsday-movie-tickets-in-chennai-MV176735?frmtid=Mm5dpqTqJz",
+            "https://www.district.in/movies/avengers-doomsday-movie-tickets-in-chennai-MV176735?frmtid=chjP5dFQh1",
+        ],
     },
 ]
+PRIORITY_THEATRES = ["vettri", "rakki"]
 DEFAULT_STATE_FILE = "bms_theatres_state.json"
 DEFAULT_NTFY_SERVER = "https://ntfy.sh"
 DEFAULT_NTFY_TOPIC = "nandy-bms-avengers-2026"
@@ -282,11 +287,23 @@ def fire_alert(source: str, new_theatres: List[Dict[str, Any]],
             pass
 
     # ── 3. iPhone via ntfy ───────────────────────────────────────────────────
-    ntfy_lines = [f"• {t['name']} → {', '.join(t['shows']) or 'shows pending'}"
-                  for t in new_theatres]
+    vip_hits = [
+        t["name"] for t in new_theatres
+        if any(p in t["name"].lower() for p in PRIORITY_THEATRES)
+    ]
+    ntfy_lines = []
+    for t in new_theatres:
+        is_vip = any(p in t["name"].lower() for p in PRIORITY_THEATRES)
+        prefix = "🔥 [WATCHLIST] " if is_vip else "• "
+        ntfy_lines.append(f"{prefix}{t['name']} → {', '.join(t['shows']) or 'shows pending'}")
+    ntfy_title = (
+        f"🔥 WATCHLIST OPEN [{source}]: {', '.join(vip_hits)[:60]}"
+        if vip_hits
+        else f"[{source}] {movie_title}: {len(new_theatres)} new theatre(s)!"
+    )
     _ntfy(
         topic=args.ntfy_topic,
-        title=f"[{source}] {movie_title}: {len(new_theatres)} new theatre(s)!",
+        title=ntfy_title,
         body="\n".join(ntfy_lines) + f"\n\nTap to book tickets for {movie_title}!",
         url=booking_url,
         server=args.ntfy_server,
@@ -556,6 +573,31 @@ def _bms_fetch_all(primary_url: str, args) -> Tuple[Optional[Dict[str, Dict]], L
     return theatres, dates, sorted(set(discovered_ets))
 
 
+def _district_fetch_all(urls: List[str], args) -> Tuple[Optional[Dict[str, Dict]], List[str]]:
+    """Fetch all District format URLs in parallel and merge theatres/dates."""
+    if not urls:
+        return None, []
+    theatres: Dict[str, Dict] = {}
+    dates: List[str] = []
+    any_ok = False
+
+    def _worker(u: str) -> Optional[Dict]:
+        return _district_fetch(requests.Session(impersonate="chrome120"), u, args)
+
+    with ThreadPoolExecutor(max_workers=min(4, len(urls))) as pool:
+        for fut in as_completed([pool.submit(_worker, u) for u in urls]):
+            nd = fut.result()
+            if nd:
+                any_ok = True
+                t_part, d_part = district_extract(nd)
+                _bms_merge_theatres(theatres, t_part)
+                for d in d_part:
+                    if d not in dates:
+                        dates.append(d)
+
+    return (theatres, dates) if any_ok else (None, [])
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  DISTRICT SCRAPER
 # ══════════════════════════════════════════════════════════════════════════════
@@ -702,6 +744,31 @@ def _bms_fetch_all(primary_url: str, args) -> Tuple[Optional[Dict[str, Dict]], L
     return theatres, dates, sorted(set(discovered_ets))
 
 
+def _district_fetch_all(urls: List[str], args) -> Tuple[Optional[Dict[str, Dict]], List[str]]:
+    """Fetch all District format URLs in parallel and merge theatres/dates."""
+    if not urls:
+        return None, []
+    theatres: Dict[str, Dict] = {}
+    dates: List[str] = []
+    any_ok = False
+
+    def _worker(u: str) -> Optional[Dict]:
+        return _district_fetch(requests.Session(impersonate="chrome120"), u, args)
+
+    with ThreadPoolExecutor(max_workers=min(4, len(urls))) as pool:
+        for fut in as_completed([pool.submit(_worker, u) for u in urls]):
+            nd = fut.result()
+            if nd:
+                any_ok = True
+                t_part, d_part = district_extract(nd)
+                _bms_merge_theatres(theatres, t_part)
+                for d in d_part:
+                    if d not in dates:
+                        dates.append(d)
+
+    return (theatres, dates) if any_ok else (None, [])
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  STATE PERSISTENCE
 # ══════════════════════════════════════════════════════════════════════════════
@@ -817,25 +884,23 @@ def run_monitor(args):
                 known_dist = set(m_state["district"]["theatres"].keys())
                 known_dates_dist = set(m_state["district"]["dates"])
 
-                # ── Fetch BookMyShow (all ET codes) + District in parallel ───
+                # ── Fetch BookMyShow (all ET codes) + District (all formats) in parallel
                 bms_result = None
-                dist_nd = None
+                dist_result = None
+                dist_urls = m.get("district_urls") or ([m["district_url"]] if m.get("district_url") else [])
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     fut_bms = (
                         pool.submit(_bms_fetch_all, m["bms_url"], args)
                         if m.get("bms_url") else None
                     )
                     fut_dist = (
-                        pool.submit(
-                            lambda u: _district_fetch(requests.Session(impersonate="chrome120"), u, args),
-                            m["district_url"],
-                        )
-                        if m.get("district_url") else None
+                        pool.submit(_district_fetch_all, dist_urls, args)
+                        if dist_urls else None
                     )
                     if fut_bms:
                         bms_result = fut_bms.result()
                     if fut_dist:
-                        dist_nd = fut_dist.result()
+                        dist_result = fut_dist.result()
 
                 # ── BookMyShow ────────────────────────────────────────────────
                 if m.get("bms_url"):
@@ -873,10 +938,10 @@ def run_monitor(args):
                         log(f"[{title} | BMS] Error #{errors[mid]['bms']} — skipping", C.Y)
 
                 # ── District ──────────────────────────────────────────────────
-                if m.get("district_url"):
-                    if dist_nd:
+                if dist_urls:
+                    theatres_d, dates_d = dist_result if dist_result else (None, [])
+                    if theatres_d is not None:
                         errors[mid]["district"] = 0
-                        theatres_d, dates_d = district_extract(dist_nd)
                         new_codes_d = set(theatres_d) - known_dist
                         new_dates_d = set(dates_d) - known_dates_dist
 
@@ -899,7 +964,10 @@ def run_monitor(args):
 
                         known_dist.update(new_codes_d)
                         known_dates_dist.update(dates_d)
-                        m_state["district"]["theatres"] = {c: theatres_d[c]["name"] for c in known_dist if c in theatres_d}
+                        m_state["district"]["theatres"] = {
+                            c: (theatres_d[c]["name"] if c in theatres_d else m_state["district"]["theatres"].get(c, c))
+                            for c in known_dist
+                        }
                         m_state["district"]["dates"] = list(known_dates_dist)
                     else:
                         errors[mid]["district"] += 1
