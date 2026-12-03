@@ -2,30 +2,30 @@
   "avengers_doomsday": {
     "bms": {
       "theatres": {
-        "ACVM_20261217": "AGS Cinemas: Villivakkam [20261217]",
         "PVES_20261217": "HDFC Millennia PVR: Escape-Express Avenue Mall [20261217]",
-        "PCAN_20261217": "PVR: VR Chennai, Anna Nagar [20261217]",
-        "PSKL_20261217": "PVR: SKLS Galaxy Mall, Red Hills Chennai [20261217]",
-        "CBMC_20261217": "Cinepolis: BSR Mall, OMR, Thoraipakkam [20261217]",
-        "INPR_20261217": "INOX: LUXE Phoenix Market City, Velachery [20261217]",
-        "ACON_20261217": "AGS Cinemas OMR: Navlur [20261217]",
-        "AGSM_20261217": "AGS Cinemas: Maduravoyal [20261217]",
         "PVPZ_20261217": "PVR: Palazzo, The Nexus Vijaya Mall [20261217]",
-        "DMAC_20261217": "Devi Cineplex: Anna Salai, Chennai [20261217]",
-        "INTO_20261217": "INOX: The Marina Mall, OMR [20261217]",
-        "PVSR_20261217": "PVR: Sathyam, Royapettah [20261217]",
+        "PCAN_20261217": "PVR: VR Chennai, Anna Nagar [20261217]",
         "PGMV_20261217": "PVR: Grand Mall, Velachery [20261217]",
-        "PVHC_20261217": "PVR: Ampa Mall, Nelson Manickam Road [20261217]",
-        "PABC_20261217": "PVR: Aerohub, Chennai [20261217]"
+        "INTO_20261217": "INOX: The Marina Mall, OMR [20261217]",
+        "INPR_20261217": "INOX: LUXE Phoenix Market City, Velachery [20261217]",
+        "AGSM_20261217": "AGS Cinemas: Maduravoyal [20261217]",
+        "PABC_20261217": "PVR: Aerohub, Chennai [20261217]",
+        "CBMC_20261217": "Cinepolis: BSR Mall, OMR, Thoraipakkam [20261217]",
+        "DMAC_20261217": "Devi Cineplex: Anna Salai, Chennai [20261217]",
+        "ACVM_20261217": "AGS Cinemas: Villivakkam [20261217]",
+        "PSKL_20261217": "PVR: SKLS Galaxy Mall, Red Hills Chennai [20261217]",
+        "ACON_20261217": "AGS Cinemas OMR: Navlur [20261217]",
+        "PVSR_20261217": "PVR: Sathyam, Royapettah [20261217]",
+        "PVHC_20261217": "PVR: Ampa Mall, Nelson Manickam Road [20261217]"
       },
       "dates": [
         "20261221",
-        "20261218",
-        "20261219",
-        "20261217",
+        "20261223",
         "20261220",
+        "20261218",
+        "20261217",
         "20261222",
-        "20261223"
+        "20261219"
       ]
     },
     "district": {
